@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Digital Mimic — Face-to-Emoji in Real-Time</title>
+  <style>
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --accent: #ec4899;
+      --success: #10b981;
+      --bg-dark: #0f172a;
+      --bg-card: #1e293b;
+      --text-primary: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+      background: linear-gradient(-45deg, var(--bg-dark), #1a1f35, #0a0e27, #1a1f35);
+      background-size: 400% 400%;
+      animation: gradient-shift 15s ease infinite;
+      color: var(--text-primary);
+    }
+
+    @keyframes gradient-shift {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    body {
+      overflow-y: auto;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      padding: 32px 20px;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      width: 100%;
+      position: relative;
+      z-index: 1;
+    }
+
+    h1 {
+      font-size: 2.8rem;
+      margin: 0 0 8px 0;
+      background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 50%, #00d9ff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      animation: float 3s ease-in-out infinite;
+      text-shadow: 0 0 30px rgba(99, 102, 241, 0.2);
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .tagline {
+      font-size: 1.1rem;
+      color: var(--text-secondary);
+      margin: 0;
+      font-weight: 300;
+      animation: fade-in-out 4s ease-in-out infinite;
+    }
+
+    @keyframes fade-in-out {
+      0%, 100% { opacity: 0.7; }
+      50% { opacity: 1; }
+    }
+
+    .main-content {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .video-section {
+      width: 100%;
+      max-width: 720px;
+    }
+
+    #videoWrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 12;
+      overflow: hidden;
+      border-radius: 20px;
+      background: var(--bg-card);
+      border: 2px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      animation: glow-pulse 3s ease-in-out infinite;
+    }
+
+    @keyframes glow-pulse {
+      0%, 100% { box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 20px rgba(99, 102, 241, 0.1); }
+      50% { box-shadow: 0 20px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 40px rgba(99, 102, 241, 0.3); }
+    }
+
+    video#inputVideo {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    canvas.drawing {
+      position: absolute;
+      left: 0;
+      top: 0;
+      pointer-events: none;
+    }
+
+    /* mirror (selfie) effect: horizontally flip both video and canvas so overlays align */
+    #videoWrap video,
+    #videoWrap canvas.drawing {
+      transform: scaleX(-1);
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    .emoji {
+      position: absolute;
+      /* counter-flip horizontally so the emoji appears upright over the mirrored video */
+      transform: translate(-50%, -50%) scaleX(-1);
+      font-size: 96px;
+      text-shadow: 0 0 20px rgba(236, 72, 153, 0.6), 0 4px 12px rgba(0, 0, 0, 0.8);
+      animation: pop-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), float-bounce 2.5s ease-in-out infinite;
+      filter: drop-shadow(0 0 8px rgba(99, 102, 241, 0.4));
+      backface-visibility: hidden;
+    }
+
+    @keyframes pop-in {
+      0% {
+        transform: translate(-50%, -50%) scaleX(-1) scale(0.1) rotate(-20deg);
+        opacity: 0;
+      }
+      50% {
+        transform: translate(-50%, -50%) scaleX(-1) scale(1.15) rotate(5deg);
+      }
+      100% {
+        transform: translate(-50%, -50%) scaleX(-1) scale(1) rotate(0deg);
+        opacity: 1;
+      }
+    }
+
+    @keyframes float-bounce {
+      0%, 100% { transform: translate(-50%, -50%) scaleX(-1) translateY(0); }
+      50% { transform: translate(-50%, -50%) scaleX(-1) translateY(-12px); }
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 14px 28px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-size: 1rem;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      box-shadow: 0 8px 25px rgba(99, 102, 241, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      letter-spacing: 0.5px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    button::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.3) 0%, transparent 70%);
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+
+    button:hover:not(:disabled)::before {
+      opacity: 1;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--primary-dark);
+      transform: translateY(-4px) scale(1.05);
+      box-shadow: 0 12px 35px rgba(99, 102, 241, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(-1px) scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    button#stopBtn {
+      background: linear-gradient(135deg, var(--accent), #d91760);
+      box-shadow: 0 8px 25px rgba(236, 72, 153, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    button#stopBtn:hover:not(:disabled) {
+      transform: translateY(-4px) scale(1.05);
+      box-shadow: 0 12px 35px rgba(236, 72, 153, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 18px;
+      background: rgba(30, 41, 59, 0.6);
+      border-radius: 12px;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      transition: background 0.3s ease;
+      box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.3);
+    }
+
+    .status-dot.active {
+      background: var(--success);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2), 0 0 12px rgba(16, 185, 129, 0.8);
+      animation: pulse-glow 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2), 0 0 12px rgba(16, 185, 129, 0.8); }
+      50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.1), 0 0 20px rgba(16, 185, 129, 1); }
+    }
+
+    .info-section {
+      width: 100%;
+      max-width: 720px;
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.5), rgba(20, 30, 48, 0.3));
+      border: 1px solid rgba(99, 102, 241, 0.2);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(99, 102, 241, 0.1);
+      backdrop-filter: blur(10px);
+      animation: slide-up 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes slide-up {
+      0% {
+        opacity: 0;
+        transform: translateY(30px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .info-section h3 {
+      margin: 0 0 16px 0;
+      color: #00d9ff;
+      font-size: 1.1rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      background: linear-gradient(135deg, var(--primary), #00d9ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .info-section p {
+      margin: 0 0 12px 0;
+      color: var(--text-secondary);
+      line-height: 1.6;
+      font-size: 0.95rem;
+    }
+
+    .info-section ol {
+      margin: 12px 0 0 0;
+      padding-left: 20px;
+      color: var(--text-secondary);
+      line-height: 1.8;
+    }
+
+    .info-section li {
+      margin-bottom: 10px;
+      color: var(--text-secondary);
+    }
+
+    .info-section code {
+      background: rgba(99, 102, 241, 0.1);
+      border: 1px solid var(--primary);
+      color: var(--primary);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.9rem;
+    }
+
+    .emoji-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+      padding: 20px;
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(236, 72, 153, 0.05));
+      border-radius: 12px;
+      border: 1px solid rgba(99, 102, 241, 0.2);
+      backdrop-filter: blur(5px);
+    }
+
+    .emoji-item {
+      text-align: center;
+      font-size: 1.24rem;
+      padding: 8px;
+      border-radius: 10px;
+      transition: all 0.3s ease;
+      cursor: default;
+    }
+
+    .emoji-item:hover {
+      transform: scale(1.15) rotate(-5deg);
+      background: rgba(99, 102, 241, 0.2);
+    }
+
+    footer {
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 0.85rem;
+      margin-top: 32px;
+      padding-top: 24px;
+      border-top: 1px solid rgba(99, 102, 241, 0.2);
+      width: 100%;
+      animation: fade-in 1s ease-in-out;
+    }
+
+    @keyframes fade-in {
+      0% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+
+    footer a {
+      color: var(--primary);
+      text-decoration: none;
+      transition: color 0.3s ease;
+    }
+
+    footer a:hover {
+      color: var(--accent);
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 20px 16px;
+        gap: 20px;
+      }
+
+      h1 {
+        font-size: 1.8rem;
+      }
+
+      .tagline {
+        font-size: 1rem;
+      }
+
+      button {
+        padding: 10px 20px;
+        font-size: 0.95rem;
+      }
+
+      .emoji {
+        font-size: 32px;
+      }
+    }
+  </style>
+  <!-- face-api.js (from CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js/dist/face-api.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎭 Digital Mimic</h1>
+      <p class="tagline">Real-time face detection meets expressive emoji</p>
+    </header>
+
+    <div class="main-content">
+      <div class="video-section">
+        <div class="controls">
+          <button id="startBtn">▶ Start Webcam</button>
+          <button id="stopBtn" disabled>⏹ Stop</button>
+          <div class="status-indicator">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">Ready to start</span>
+          </div>
+        </div>
+
+        <div id="videoWrap">
+          <video id="inputVideo" autoplay muted playsinline></video>
+          <canvas id="overlay" class="drawing"></canvas>
+        </div>
+      </div>
+
+      <div class="info-section">
+        <h3>📖 Getting Started</h3>
+        <p>This app detects your facial expressions in real-time and displays matching emojis above your face.</p>
+        
+        
+
+        <h3>😊 Detected Expressions</h3>
+        <div class="emoji-grid">
+          <div class="emoji-item">😊 Happy</div>
+          <div class="emoji-item">😢 Sad</div>
+          <div class="emoji-item">😠 Angry</div>
+          <div class="emoji-item">😱 Fearful</div>
+          <div class="emoji-item">🤢 Disgusted</div>
+          <div class="emoji-item">😮 Surprised</div>
+          <div class="emoji-item">😐 Neutral</div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <p>Made with ❤️ for PIXELPOETS | Powered by <a href="https://github.com/justadudewhohacks/face-api.js" target="_blank">face-api.js</a></p>
+      <p style="margin-top: 8px; font-size: 0.8rem;">Privacy: All processing happens locally in your browser. No data is sent to any server.</p>
+    </footer>
+  </div>
+
+<script>
+// ------------------------------------------------------
+// Configuration & emoji mapping
+// ------------------------------------------------------
+const EMOJI_MAP = {
+  happy: '😊',
+  sad: '😢',
+  angry: '😠',
+  fearful: '😱',
+  disgusted: '🤢',
+  surprised: '😮',
+  neutral: '😐'
+};
+const MODEL_PATH = './models'; // serve models from this relative path
+const DETECTION_INTERVAL_MS = 100; // how frequently to run detection
+const MIN_CONFIDENCE = 0.4; // min expression prob to consider
+
+// smoothing: how many frames must the new expression be strongest before switching
+const SMOOTHING_FRAMES = 3;
+
+// ------------------------------------------------------
+// Elements
+// ------------------------------------------------------
+const video = document.getElementById('inputVideo');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const videoWrap = document.getElementById('videoWrap');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+
+let stream = null;
+let running = false;
+let detectTimer = null;
+let lastDetections = []; // keep track of previous detection for smoothing
+
+// For mapping face id -> DOM emoji element and smoothing state
+const faceMap = new Map();
+let faceIdCounter = 0;
+
+// ------------------------------------------------------
+// Utilities
+// ------------------------------------------------------
+function createEmojiEl(id){
+  const el = document.createElement('div');
+  el.className = 'emoji';
+  el.dataset.faceId = id;
+  el.textContent = EMOJI_MAP.neutral;
+  videoWrap.appendChild(el);
+  return el;
+}
+
+function removeAllEmojiEls(){
+  for(const el of Array.from(videoWrap.querySelectorAll('.emoji'))){ el.remove(); }
+}
+
+function getDominantExpression(expressions){
+  // expressions is an object {happy:0.8, ...}
+  let max = -Infinity; let name = 'neutral';
+  for(const [k,v] of Object.entries(expressions)){
+    if(v > max){ max = v; name = k; }
+  }
+  return {name, confidence: max};
+}
+
+// Assign a stable face id by nearest box center (simple tracking)
+function matchFace(prevDetections, box){
+  // prevDetections: [{id, box}]
+  const cx = box.x + box.width/2;
+  const cy = box.y + box.height/2;
+  let best = null; let bestDist = Infinity;
+  for(const pd of prevDetections){
+    const pb = pd.box;
+    const pcx = pb.x + pb.width/2; const pcy = pb.y + pb.height/2;
+    const d = Math.hypot(cx - pcx, cy - pcy);
+    if(d < bestDist){ bestDist = d; best = pd; }
+  }
+  // threshold to accept as same face
+  if(best && bestDist < Math.max(box.width, box.height) * 1.2) return best.id;
+  return null;
+}
+
+// ------------------------------------------------------
+// Main detection loop
+// ------------------------------------------------------
+async function runDetectionLoop(){
+  if(!running) return;
+  const displaySize = { width: video.videoWidth, height: video.videoHeight };
+  overlay.width = displaySize.width; overlay.height = displaySize.height;
+
+  // tinyFaceDetector options
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+
+  const detections = await faceapi.detectAllFaces(video, options).withFaceExpressions();
+
+  // convert to box + expressions
+  const formatted = detections.map(d => ({
+    box: d.detection.box,
+    expressions: d.expressions
+  }));
+
+  // simple tracking: match to previous detections to keep same id
+  const prev = lastDetections.map((d,i) => ({ id: d.id, box: d.box }));
+  const newDetections = [];
+
+  // canvas draw
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0,0,overlay.width,overlay.height);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(6,102,255,0.85)';
+  ctx.font = '14px Arial';
+  
+  for(const det of formatted){
+    let id = matchFace(prev, det.box);
+    if(id == null){ id = ++faceIdCounter; }
+
+    // find or create entry in faceMap
+    if(!faceMap.has(id)){
+      faceMap.set(id, { el: createEmojiEl(id), buffer: [], lastExpr: 'neutral' });
+    }
+
+    const entry = faceMap.get(id);
+
+    // determine dominant expression
+    const dom = getDominantExpression(det.expressions);
+    // push into buffer for smoothing
+    entry.buffer.push(dom.name);
+    if(entry.buffer.length > SMOOTHING_FRAMES) entry.buffer.shift();
+    // find most frequent in buffer
+    const freq = {};
+    for(const b of entry.buffer) freq[b] = (freq[b]||0) + 1;
+    let smoothExpr = entry.buffer.length ? Object.keys(freq).reduce((a,b)=> freq[a]>freq[b]?a:b) : dom.name;
+
+    // apply min confidence
+    if(dom.confidence < MIN_CONFIDENCE) smoothExpr = 'neutral';
+
+    // update DOM emoji if changed
+    if(entry.lastExpr !== smoothExpr){
+      entry.el.textContent = EMOJI_MAP[smoothExpr] || EMOJI_MAP.neutral;
+      entry.lastExpr = smoothExpr;
+    }
+
+    // position emoji at the top center of face box (above head)
+    const x = det.box.x + det.box.width / 2; // center of face
+    const y = det.box.y - 20; // above the head
+    entry.el.style.left = `${x}px`;
+    entry.el.style.top = `${y}px`;
+
+    // draw box and label
+    ctx.strokeRect(det.box.x, det.box.y, det.box.width, det.box.height);
+    const label = `${entry.lastExpr} (${(dom.confidence*100).toFixed(0)}%)`;
+    ctx.fillStyle = 'rgba(6,102,255,0.85)';
+    ctx.fillText(label, det.box.x + 6, det.box.y > 18 ? det.box.y - 6 : det.box.y + 12);
+
+    newDetections.push({ id, box: det.box });
+  }
+
+  // cleanup: remove faceMap entries not present this frame
+  const presentIds = newDetections.map(d=>d.id);
+  for(const [id,entry] of Array.from(faceMap.entries())){
+    if(!presentIds.includes(id)){
+      // remove DOM element
+      entry.el.remove();
+      faceMap.delete(id);
+    }
+  }
+
+  // store detections for next frame matching
+  lastDetections = newDetections;
+
+  // schedule next
+  requestAnimationFrame(runDetectionLoop);
+}
+
+// ------------------------------------------------------
+// Start / stop
+// ------------------------------------------------------
+async function start(){
+  if(running) return;
+  startBtn.disabled = true;
+  statusText.textContent = 'Loading models...';
+  try{
+    // load models
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_PATH),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_PATH)
+    ]);
+
+    statusText.textContent = 'Requesting camera access...';
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = stream;
+
+    await new Promise(resolve => video.onloadedmetadata = resolve);
+
+    running = true;
+    stopBtn.disabled = false;
+    statusDot.classList.add('active');
+    statusText.textContent = 'Webcam running';
+    runDetectionLoop();
+  }catch(err){
+    console.error(err);
+    alert('Error starting webcam or loading models: ' + err.message);
+    startBtn.disabled = false;
+    statusText.textContent = 'Error — please try again';
+  }
+}
+
+function stop(){
+  if(!running) return;
+  running = false;
+  stopBtn.disabled = true;
+  startBtn.disabled = false;
+  statusDot.classList.remove('active');
+  statusText.textContent = 'Ready to start';
+  // stop tracks
+  if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+  // clear overlays
+  const ctx = overlay.getContext('2d'); ctx.clearRect(0,0,overlay.width,overlay.height);
+  removeAllEmojiEls();
+  faceMap.clear();
+  lastDetections = [];
+}
+
+// ------------------------------------------------------
+// Event listeners
+// ------------------------------------------------------
+startBtn.addEventListener('click', start);
+stopBtn.addEventListener('click', () => { stop(); });
+
+// make canvas size responsive if video resizes
+window.addEventListener('resize', () => {
+  if(video.videoWidth) { overlay.width = video.videoWidth; overlay.height = video.videoHeight; }
+});
+
+</script>
+</body>
+</html>
